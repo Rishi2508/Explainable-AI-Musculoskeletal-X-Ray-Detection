@@ -1,18 +1,31 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useAnalysis } from '../../context/AnalysisContext';
+import { useToast } from '../../context/ToastContext';
 import { PreliminaryBanner } from '../common/PreliminaryBanner';
-import { Activity, PlusCircle, RotateCcw, Map, User as UserIcon } from 'lucide-react';
+import { Activity, PlusCircle, RotateCcw, Map, User as UserIcon, Clock } from 'lucide-react';
 
 export const Header: React.FC = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const location = useLocation();
+  const { user, triggerSessionExpiry } = useAuth();
   const { analysisId, resetAnalysis } = useAnalysis();
+  const { showToast } = useToast();
 
   const handleStartNew = () => {
     resetAnalysis();
     navigate('/analysis/upload');
+  };
+
+  const handleSimulateExpiry = () => {
+    triggerSessionExpiry();
+    showToast({
+      type: 'warning',
+      title: 'Session Timeout Triggered (Flow 02)',
+      message: 'Simulated credential expiration. Safe workflow state preserved.',
+    });
+    navigate('/login', { state: { from: location, expired: true } });
   };
 
   return (
@@ -83,7 +96,7 @@ export const Header: React.FC = () => {
       </div>
 
       {/* Right controls */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
         {/* Active Analysis ID badge */}
         {analysisId && (
           <div
@@ -134,6 +147,21 @@ export const Header: React.FC = () => {
           <PlusCircle size={14} /> New Analysis
         </button>
 
+        {/* Simulate Session Expiry button for Flow 02 verification */}
+        <button
+          onClick={handleSimulateExpiry}
+          className="btn-secondary"
+          title="Simulate session timeout to test Flow 02 re-authentication"
+          style={{
+            padding: '0.4rem 0.65rem',
+            fontSize: '0.75rem',
+            color: '#f59e0b',
+            borderColor: 'rgba(245, 158, 11, 0.3)',
+          }}
+        >
+          <Clock size={13} /> Timeout Test
+        </button>
+
         {/* User Profile Pill */}
         <div
           style={{
@@ -146,10 +174,11 @@ export const Header: React.FC = () => {
         >
           <div
             style={{
-              width: 28,
-              height: 28,
+              width: 30,
+              height: 30,
               borderRadius: '50%',
               background: 'rgba(56, 189, 248, 0.15)',
+              border: '1px solid rgba(56, 189, 248, 0.3)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -157,11 +186,15 @@ export const Header: React.FC = () => {
               fontSize: '0.75rem',
             }}
           >
-            <UserIcon size={14} />
+            <UserIcon size={15} />
           </div>
-          <div style={{ display: 'none', lineHeight: 1.2 }}>
-            <div style={{ fontSize: '0.8rem', fontWeight: 600 }}>{user?.name || 'Clinician'}</div>
-            <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{user?.role || 'Reviewer'}</div>
+          <div style={{ lineHeight: 1.2 }}>
+            <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#fff' }}>
+              {user?.name || 'Clinician'}
+            </div>
+            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+              {user?.role || 'Attending'}
+            </div>
           </div>
         </div>
       </div>

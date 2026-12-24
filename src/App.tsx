@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AnalysisProvider } from './context/AnalysisContext';
 import { ToastProvider } from './context/ToastContext';
@@ -25,14 +25,16 @@ import { HistoryDetailPage } from './pages/history/HistoryDetailPage';
 import { BlueprintViewerPage } from './pages/blueprint/BlueprintViewerPage';
 import { NotFoundPage } from './pages/notfound/NotFoundPage';
 
-// Simple route guard for clinical session
+// Clinical session route guard with origin tracking
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, isExpired } = useAuth();
+  const location = useLocation();
+
   if (isLoading) {
     return <div style={{ background: '#070b13', minHeight: '100vh' }} />;
   }
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" state={{ from: location, expired: isExpired }} replace />;
   }
   return <>{children}</>;
 };

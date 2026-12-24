@@ -19,11 +19,16 @@ import {
   HumanReviewDecision,
 } from './analysis';
 
+export interface LoginOptions {
+  rememberMe?: boolean;
+}
+
 export interface IAuthService {
-  login(usernameOrEmail: string, password: string): Promise<User>;
+  login(usernameOrEmail: string, password: string, options?: LoginOptions): Promise<User>;
   getCurrentUser(): User | null;
   logout(): Promise<void>;
   validateSession(): boolean;
+  expireSessionNow(): void;
 }
 
 export interface IUploadService {

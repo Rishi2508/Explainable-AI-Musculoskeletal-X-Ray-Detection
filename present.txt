@@ -1,0 +1,76 @@
+Here is a plain-English, practical breakdown of **what was just added** and **why each part is essential** for your project.
+
+---
+
+### The Big Picture: Before vs. Now
+
+| Before Phase 1 | What Was Added in Phase 1 |
+| :--- | :--- |
+| **Pure Frontend Simulation:** All logins, case histories, and file uploads existed only in your browser’s temporary memory (`localStorage`). | **Real Python/FastAPI Backend:** A genuine server is now ready to receive data, authenticate users, and host the PyTorch AI model. |
+| **No Real Database:** If you cleared your browser cache or opened the app on another computer, all history was lost. | **PostgreSQL Database Schema:** Permanent, relational storage for doctors, patient cases, and regulatory audit records. |
+| **Images in RAM:** Uploaded X-rays were converted into huge base64 text strings directly in the browser. | **Private Medical Storage:** X-rays are checked for corruption, securely stored on the server with private UUIDs, and shielded from public access. |
+
+---
+
+## What Each Specific File Does and Why It Matters
+
+### 1. The Database Blueprint: `0001_initial_schema.py` (The file you have open)
+- **What it is:** An **Alembic migration script**. Think of it as a version-controlled architectural blueprint for your PostgreSQL database.
+- **Why it’s useful:**
+  - Instead of manually creating database tables through a GUI, this script programmatically builds two essential tables:
+    1. **`users` table:** Stores clinicians (e.g., Radiologists, Orthopedic Residents) with secure password hashes, departments, and roles.
+    2. **`audit_events` table:** A permanent, tamper-proof activity log.
+  - In medical software, **audit logs are mandatory**. Every time an X-ray is uploaded, a doctor logs in, or a report is generated, an immutable record is saved with a timestamp and IP address.
+  - If a professor or examiner clones your repo, they can run `uv run alembic upgrade head` to recreate the exact database in 1 second.
+
+---
+
+### 2. The Development Seeder: `app/db/seed.py`
+- **What it is:** An automated script that populates the database with the 3 clinical test personas:
+  - *Dr. Sarah Lin, MD (Radiologist)*
+  - *Dr. Marcus Vance, MD (Orthopedic Resident)*
+  - *Dr. Elena Rostova, MD (Clinical Reviewer)*
+- **Why it’s useful:**
+  - Saves you from manually typing registration info during development and demonstrations.
+  - It uses an explicit safety switch (`SEED_DEMO_USERS=true` and `ENVIRONMENT=development`), so it **never** accidentally creates dummy demo accounts in a real hospital/production environment.
+
+---
+
+### 3. Real Security & Token Handling: `app/core/security.py` & `app/api/v1/auth.py`
+- **What it is:** Password encryption and digital passport (JWT) issuance.
+- **Why it’s useful:**
+  - **No Plaintext Passwords:** Passwords are mathematically hashed using industry-standard `bcrypt` (12 rounds of salting). Even if someone dumps the database, the passwords cannot be read.
+  - **Signed JWT Tokens:** When a doctor logs in, the backend issues a cryptographically signed token. The frontend sends this token in headers on subsequent requests, proving the doctor's identity without re-asking for their password.
+  - **Rate Limiting:** Protects the login page against brute-force password-guessing attacks (capped at 5 tries/minute).
+
+---
+
+### 4. Private Medical-Image Storage: `app/services/file_validator.py` & `app/api/v1/upload.py`
+- **What it is:** A secure gatekeeper for uploaded X-rays.
+- **Why it’s useful:**
+  - **No Public Leaks (HIPAA/Privacy):** Standard web apps often save uploads in public folders like `http://localhost:8000/static/uploads/patient_xray.png` that anyone can open in a browser. This backend stores files in a private internal directory with random UUIDs (e.g. `storage/radiographs/7c9e6679-7425-40de-944b-e07fc1f90ae7.bin`) and **only** allows access if an authorized doctor with a valid login token requests it via `GET /api/v1/upload/{image_id}`.
+  - **True Binary Sniffing:** It ignores file extensions. If someone renames a malicious executable or corrupted text file to `.png`, the validator inspects the raw binary bytes and immediately rejects it.
+  - **Hospital DICOM Support:** It natively understands medical DICOM files (`.dcm`) via `pydicom` as well as standard PNG/JPEG radiographs.
+  - **Decompression Bomb Defense:** Prevents denial-of-service attacks by setting memory limits on large images.
+
+---
+
+### 5. Automated Test Suite: `backend/tests/` (17 Automated Tests)
+- **What it is:** 17 unit and integration tests covering health checks, authentication, bad passwords, DICOM/PNG uploads, file corruption, and path-traversal attacks.
+- **Why it’s useful:**
+  - You don't have to click through the UI to test if the backend is working. Running one command (`uv run python -m pytest tests -v`) tests all 17 scenarios in ~8 seconds and confirms everything passes.
+
+---
+
+## How This Sets Up Phase 2 (The AI Model)
+
+When you train your PyTorch DenseNet-169 and Grad-CAM model in Phase 2, the AI needs:
+1. **A server to live in** $\rightarrow$ provided by FastAPI.
+2. **A way to safely receive radiographs** $\rightarrow$ provided by the upload validator.
+3. **A database to permanently store findings and reports** $\rightarrow$ provided by PostgreSQL and Alembic.
+
+Without this foundation, an AI model is just an isolated Python script on your laptop. With this foundation, it becomes a **real, secure clinical web application**.
+
+---
+
+*(Quick tip: If you are running `npm run dev` in PowerShell, make sure your terminal is in the project root folder `Explainable-AI-Musculoskeletal-X-Ray-Detection`, rather than inside `backend/`, so Vite serves your React UI properly!)*
