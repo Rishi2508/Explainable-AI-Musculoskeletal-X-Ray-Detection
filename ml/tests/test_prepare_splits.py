@@ -1,6 +1,7 @@
 """Regression tests for prepare_splits.py fail-closed integrity checks (P1.1)."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -44,6 +45,10 @@ def test_prepare_splits_fails_closed_on_integrity_issues(tmp_path: Path):
     mura_root = _build_mura_with_missing_image(tmp_path / "mura")
     out_dir = tmp_path / "processed"
     ml_dir = Path(__file__).resolve().parents[1]
+    src_dir = str(ml_dir / "src")
+    env = os.environ.copy()
+    existing_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{existing_pp}" if existing_pp else src_dir
 
     res = subprocess.run(
         [
@@ -56,6 +61,7 @@ def test_prepare_splits_fails_closed_on_integrity_issues(tmp_path: Path):
             "--config",
             str(ml_dir / "configs" / "p1_baseline.yaml"),
         ],
+        env=env,
         capture_output=True,
         text=True,
     )
@@ -76,6 +82,7 @@ def test_prepare_splits_fails_closed_on_integrity_issues(tmp_path: Path):
             str(ml_dir / "configs" / "p1_baseline.yaml"),
             "--allow-integrity-issues",
         ],
+        env=env,
         capture_output=True,
         text=True,
     )
