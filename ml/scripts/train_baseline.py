@@ -12,7 +12,7 @@ from msk_xai_ml.config import load_config
 from msk_xai_ml.data.dataset import MuraStudyDataset, collate_study_batch
 from msk_xai_ml.data.transforms import build_transforms
 from msk_xai_ml.models.densenet_baseline import DenseNet169Baseline
-from msk_xai_ml.seed import set_global_seed
+from msk_xai_ml.seed import make_generator, seed_worker, set_global_seed
 from msk_xai_ml.training.engine import get_device, train_baseline
 
 
@@ -63,6 +63,8 @@ def main() -> None:
         num_workers=cfg.data.num_workers,
         pin_memory=pin_memory,
         collate_fn=collate_study_batch,
+        worker_init_fn=seed_worker,
+        generator=make_generator(cfg.seed),
     )
     val_loader = DataLoader(
         val_ds,

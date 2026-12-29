@@ -38,6 +38,11 @@ def main() -> None:
         action="store_true",
         help="Skip PIL header verification of every image file (faster, checks existence only).",
     )
+    parser.add_argument(
+        "--allow-integrity-issues",
+        action="store_true",
+        help="Allow proceeding if dataset integrity issues are found (recorded in split_summary.json).",
+    )
     args = parser.parse_args()
 
     cfg = load_config(args.config)
@@ -52,6 +57,21 @@ def main() -> None:
         f"Train patients: {report.unique_patients_train}, Valid patients: {report.unique_patients_valid}"
     )
 
+    issue_counts = {
+        "missing_files": len(report.missing_files),
+        "corrupted_images": len(report.corrupted_images),
+        "duplicate_image_paths": len(report.duplicate_image_paths),
+        "duplicate_study_keys": len(report.duplicate_study_keys),
+        "malformed_records": len(report.malformed_records),
+        "unmatched_images": len(report.unmatched_images),
+        "empty_studies": len(report.empty_studies),
+    }
+    nonzero_issues = {k: v for k, v in issue_counts.items() if v > 0}
+    if nonzero_issues and not args.allow_integrity_issues:
+        raise RuntimeError(
+            f"Dataset integrity check failed (use --allow-integrity-issues to override): {nonzero_issues}"
+        )
+
     split_result = create_patient_level_splits(
         records=records,
         train_ratio=cfg.data.train_ratio,
@@ -60,6 +80,8 @@ def main() -> None:
         seed=cfg.seed,
         inspection_report=report,
     )
+    split_result.summary["integrity_override_used"] = bool(args.allow_integrity_issues)
+    split_result.summary["integrity_issue_counts"] = issue_counts
 
     outputs = save_splits(split_result, args.output_dir)
     print("Saved split manifests:")

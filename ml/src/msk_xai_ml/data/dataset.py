@@ -52,15 +52,18 @@ class MuraStudyDataset(Dataset):
         for idx, row in self.df.iterrows():
             raw_paths = row["image_paths"]
             paths = json.loads(raw_paths) if isinstance(raw_paths, str) else list(raw_paths)
-            if not paths:
-                raise ValueError(f"Study {row['study_id']} at row {idx} has 0 image paths.")
+            if not isinstance(paths, list) or not paths or not all(isinstance(p, str) and p for p in paths):
+                raise ValueError(f"Study {row['study_id']} at row {idx} has invalid or empty image_paths.")
+            label_int = int(row["label_int"])
+            if label_int not in (0, 1):
+                raise ValueError(f"Study {row['study_id']} at row {idx} has invalid label_int={label_int}.")
             self.records.append(
                 {
                     "patient_id": str(row["patient_id"]),
                     "study_id": str(row["study_id"]),
                     "anatomical_region": str(row["anatomical_region"]),
-                    "label_int": int(row["label_int"]),
-                    "image_paths": [str(p) for p in paths],
+                    "label_int": label_int,
+                    "image_paths": paths,
                 }
             )
 

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pandas as pd
+import pytest
 import torch
 import torch.nn as nn
 from PIL import Image
@@ -113,4 +114,73 @@ def test_smoke_train_resume_and_evaluate(tmp_path: Path):
     assert "auroc" in eval_res["overall"]
     assert (run_dir / "history.csv").exists()
     assert (run_dir / "history.json").exists()
+
+
+def test_resume_with_none_val_auroc_and_config_mismatch(tmp_path: Path):
+    """Regression test: val_auroc=None (single-class val split) must resume cleanly."""
+    cfg_path = Path(__file__).resolve().parents[1] / "configs" / "p1_smoke.yaml"
+    cfg = load_config(cfg_path)
+    cfg.training.epochs = 1
+    set_global_seed(cfg.seed)
+
+    data_root, splits_dir = _build_tiny_manifests(tmp_path)
+    # Force val.csv to be single-class (all label_int=0) so val_auroc is NaN -> logged as None
+    val_df = pd.read_csv(splits_dir / "val.csv")
+    val_df["label_int"] = 0
+    val_df["label"] = "Normal"
+    val_df.to_csv(splits_dir / "val.csv", index=False)
+
+    train_ds = MuraStudyDataset(
+        splits_dir / "train.csv", data_root, transform=build_transforms(cfg.data.image_size, True)
+    )
+    val_ds = MuraStudyDataset(
+        splits_dir / "val.csv", data_root, transform=build_transforms(cfg.data.image_size, False)
+    )
+    train_loader = DataLoader(train_ds, batch_size=2, shuffle=True, collate_fn=collate_study_batch)
+    val_loader = DataLoader(val_ds, batch_size=2, shuffle=False, collate_fn=collate_study_batch)
+
+    run_dir = tmp_path / "run_none_auroc"
+    model = DenseNet169Baseline(pretrained=False, dropout=0.0)
+    summary1 = train_baseline(
+        model=model,
+        train_loader=train_loader,
+        val_loader=val_loader,
+        train_labels=train_ds.labels,
+        cfg=cfg,
+        run_dir=run_dir,
+        show_progress=False,
+    )
+    assert summary1.history[0]["val_auroc"] is None
+
+    # Resuming must NOT raise TypeError: float() argument must be a string or a real number, not 'NoneType'
+    cfg.training.epochs = 2
+    model2 = DenseNet169Baseline(pretrained=False, dropout=0.0)
+    summary2 = train_baseline(
+        model=model2,
+        train_loader=train_loader,
+        val_loader=val_loader,
+        train_labels=train_ds.labels,
+        cfg=cfg,
+        run_dir=run_dir,
+        resume_from=summary1.last_checkpoint,
+        show_progress=False,
+    )
+    assert len(summary2.history) == 2
+
+    # Mismatched image_size on resume must fail closed WITHOUT overwriting config.yaml
+    config_yaml_before = (run_dir / "config.yaml").read_text(encoding="utf-8")
+    cfg.data.image_size = 256
+    with pytest.raises(ValueError, match="Checkpoint image_size"):
+        train_baseline(
+            model=DenseNet169Baseline(pretrained=False, dropout=0.0),
+            train_loader=train_loader,
+            val_loader=val_loader,
+            train_labels=train_ds.labels,
+            cfg=cfg,
+            run_dir=run_dir,
+            resume_from=summary2.last_checkpoint,
+            show_progress=False,
+        )
+    config_yaml_after = (run_dir / "config.yaml").read_text(encoding="utf-8")
+    assert config_yaml_after == config_yaml_before
 

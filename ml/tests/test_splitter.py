@@ -3,6 +3,8 @@
 from pathlib import Path
 from typing import List
 
+import pytest
+
 from msk_xai_ml.data.mura_parser import MURA_REGIONS, StudyRecord
 from msk_xai_ml.data.splitter import create_patient_level_splits, save_splits
 
@@ -101,3 +103,29 @@ def test_split_reproducibility_and_distributions(tmp_path: Path):
     saved = save_splits(res1, tmp_path / "processed")
     for key in ("train", "val", "calibration", "test", "summary"):
         assert saved[key].exists()
+
+
+def test_official_train_valid_patient_overlap_fails_closed():
+    records = _make_synthetic_studies(num_train_patients=20, num_valid_patients=5)
+    # Inject a patient from train into valid
+    overlapping_pid = records[0].patient_id
+    records.append(
+        StudyRecord(
+            patient_id=overlapping_pid,
+            study_id=f"valid/XR_WRIST/{overlapping_pid}/study1_positive",
+            anatomical_region="wrist",
+            label="Abnormal",
+            label_int=1,
+            image_paths=[f"valid/XR_WRIST/{overlapping_pid}/study1_positive/image1.png"],
+            image_count=1,
+            dataset_partition="valid",
+        )
+    )
+    with pytest.raises(ValueError, match="Patient overlap detected between official train and valid"):
+        create_patient_level_splits(records, seed=42)
+
+
+def test_direct_splitter_rejects_non_positive_ratios():
+    records = _make_synthetic_studies(num_train_patients=20, num_valid_patients=5)
+    with pytest.raises(ValueError, match="All split ratios must be > 0"):
+        create_patient_level_splits(records, train_ratio=1.0, val_ratio=0.0, cal_ratio=0.0, seed=42)

@@ -16,7 +16,11 @@ from tqdm import tqdm
 from msk_xai_ml.config import ExperimentConfig
 from msk_xai_ml.evaluation.metrics import compute_study_metrics, evaluate_predictions_by_region
 from msk_xai_ml.tracking.logger import ExperimentLogger
-from msk_xai_ml.training.checkpoint import load_checkpoint, save_checkpoint
+from msk_xai_ml.training.checkpoint import (
+    apply_checkpoint_payload,
+    read_checkpoint_payload,
+    save_checkpoint,
+)
 
 logger = logging.getLogger("msk_xai_ml.engine")
 
@@ -131,9 +135,6 @@ def train_baseline(
     )
     scaler = torch.amp.GradScaler("cuda", enabled=amp_enabled)
 
-    exp_logger = ExperimentLogger(run_dir)
-    exp_logger.save_config(cfg.to_dict())
-
     start_epoch = 1
     best_val_auroc = -1.0
     best_epoch = 0
@@ -141,21 +142,64 @@ def train_baseline(
     history: List[Dict[str, Any]] = []
 
     if resume_from is not None:
-        ckpt = load_checkpoint(
-            resume_from,
+        # Read and validate compatibility BEFORE mutating any state or overwriting config.yaml
+        ckpt = read_checkpoint_payload(resume_from, map_location=device)
+        ckpt_cfg = ckpt.get("config") or {}
+        ckpt_model = ckpt_cfg.get("model") or {}
+        ckpt_data = ckpt_cfg.get("data") or {}
+        ckpt_train = ckpt_cfg.get("training") or {}
+        if ckpt_model.get("backbone") and ckpt_model["backbone"] != cfg.model.backbone:
+            raise ValueError(
+                f"Checkpoint backbone '{ckpt_model['backbone']}' does not match config '{cfg.model.backbone}'."
+            )
+        if ckpt_model.get("pooling") and ckpt_model["pooling"] != cfg.model.pooling:
+            raise ValueError(
+                f"Checkpoint pooling '{ckpt_model['pooling']}' does not match config '{cfg.model.pooling}'."
+            )
+        if "dropout" in ckpt_model and float(ckpt_model["dropout"]) != cfg.model.dropout:
+            raise ValueError(
+                f"Checkpoint dropout {ckpt_model['dropout']} does not match config {cfg.model.dropout}."
+            )
+        if ckpt_data.get("image_size") and int(ckpt_data["image_size"]) != cfg.data.image_size:
+            raise ValueError(
+                f"Checkpoint image_size {ckpt_data['image_size']} does not match config {cfg.data.image_size}."
+            )
+        if "seed" in ckpt_cfg and int(ckpt_cfg["seed"]) != cfg.seed:
+            raise ValueError(
+                f"Checkpoint seed {ckpt_cfg['seed']} does not match config {cfg.seed}."
+            )
+        if "lr" in ckpt_train and float(ckpt_train["lr"]) != cfg.training.lr:
+            raise ValueError(
+                f"Checkpoint lr {ckpt_train['lr']} does not match config {cfg.training.lr}."
+            )
+        if "head_lr" in ckpt_train and float(ckpt_train["head_lr"]) != cfg.training.head_lr:
+            raise ValueError(
+                f"Checkpoint head_lr {ckpt_train['head_lr']} does not match config {cfg.training.head_lr}."
+            )
+        if "weight_decay" in ckpt_train and float(ckpt_train["weight_decay"]) != cfg.training.weight_decay:
+            raise ValueError(
+                f"Checkpoint weight_decay {ckpt_train['weight_decay']} does not match config {cfg.training.weight_decay}."
+            )
+
+        apply_checkpoint_payload(
+            ckpt,
             model=model,
             optimizer=optimizer,
             scheduler=scheduler,
             scaler=scaler if amp_enabled else None,
-            map_location=device,
         )
         start_epoch = int(ckpt["epoch"]) + 1
         best_val_auroc = float(ckpt.get("best_val_auroc", -1.0))
         epochs_without_improvement = int(ckpt.get("epochs_without_improvement", 0))
         history = list(ckpt.get("history", []))
+
+    exp_logger = ExperimentLogger(run_dir)
+    exp_logger.save_config(cfg.to_dict())
+    if history:
         exp_logger.set_history(history)
         for row in history:
-            if float(row.get("val_auroc", -1.0)) == best_val_auroc:
+            raw_auroc = row.get("val_auroc")
+            if raw_auroc is not None and float(raw_auroc) == best_val_auroc:
                 best_epoch = int(row.get("epoch", 0))
 
     run_path = Path(run_dir)

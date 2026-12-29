@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from torchvision import transforms
+from torchvision.transforms import InterpolationMode
 
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
@@ -25,7 +26,7 @@ def build_transforms(image_size: int = 320, is_train: bool = False) -> transform
         ops.extend(
             [
                 transforms.RandomHorizontalFlip(p=0.5),
-                transforms.RandomRotation(degrees=30),
+                transforms.RandomRotation(degrees=30, interpolation=InterpolationMode.BILINEAR),
                 transforms.ColorJitter(brightness=0.15, contrast=0.15),
             ]
         )

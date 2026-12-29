@@ -8,6 +8,7 @@ guaranteed bit-exact across multi-worker DataLoaders.
 
 from __future__ import annotations
 
+import os
 import random
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -70,25 +71,37 @@ def save_checkpoint(
         "history": history,
         "rng_states": _capture_rng_states(),
     }
-    torch.save(payload, out_path)
+    tmp_path = out_path.with_name(f"{out_path.name}.tmp")
+    torch.save(payload, tmp_path)
+    os.replace(tmp_path, out_path)
     return out_path
 
 
-def load_checkpoint(
+def read_checkpoint_payload(
     path: str | Path,
+    map_location: str | torch.device = "cpu",
+) -> Dict[str, Any]:
+    """
+    Reads a checkpoint payload from disk without mutating any model, optimizer,
+    scheduler, scaler, or RNG state.
+    Note: weights_only=False is required because rng_states stores Python tuples
+    and NumPy arrays; only load trusted local checkpoints.
+    """
+    ckpt_path = Path(path)
+    if not ckpt_path.exists():
+        raise FileNotFoundError(f"Checkpoint not found: {ckpt_path}")
+    return torch.load(ckpt_path, map_location=map_location, weights_only=False)
+
+
+def apply_checkpoint_payload(
+    payload: Dict[str, Any],
     model: nn.Module,
     optimizer: Optional[torch.optim.Optimizer] = None,
     scheduler: Optional[Any] = None,
     scaler: Optional[Any] = None,
-    map_location: str | torch.device = "cpu",
     restore_rng: bool = True,
 ) -> Dict[str, Any]:
-    """Loads a saved checkpoint into model (and optionally optimizer/scheduler/scaler/RNG)."""
-    ckpt_path = Path(path)
-    if not ckpt_path.exists():
-        raise FileNotFoundError(f"Checkpoint not found: {ckpt_path}")
-
-    payload = torch.load(ckpt_path, map_location=map_location, weights_only=False)
+    """Applies an already-validated checkpoint payload to model/optimizer/scheduler/scaler/RNG."""
     model.load_state_dict(payload["model_state_dict"])
 
     if optimizer is not None and payload.get("optimizer_state_dict") is not None:
@@ -101,4 +114,25 @@ def load_checkpoint(
         _restore_rng_states(payload.get("rng_states"))
 
     return payload
+
+
+def load_checkpoint(
+    path: str | Path,
+    model: nn.Module,
+    optimizer: Optional[torch.optim.Optimizer] = None,
+    scheduler: Optional[Any] = None,
+    scaler: Optional[Any] = None,
+    map_location: str | torch.device = "cpu",
+    restore_rng: bool = True,
+) -> Dict[str, Any]:
+    """Loads a saved checkpoint into model (and optionally optimizer/scheduler/scaler/RNG)."""
+    payload = read_checkpoint_payload(path, map_location=map_location)
+    return apply_checkpoint_payload(
+        payload,
+        model=model,
+        optimizer=optimizer,
+        scheduler=scheduler,
+        scaler=scaler,
+        restore_rng=restore_rng,
+    )
 

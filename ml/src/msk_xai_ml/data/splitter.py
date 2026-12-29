@@ -133,6 +133,10 @@ def create_patient_level_splits(
     Splits official MURA 'train' studies at the patient level into train/val/calibration,
     while preserving official MURA 'valid' studies untouched as the held-out test set.
     """
+    if train_ratio <= 0 or val_ratio <= 0 or cal_ratio <= 0:
+        raise ValueError(
+            f"All split ratios must be > 0, got train={train_ratio}, val={val_ratio}, cal={cal_ratio}"
+        )
     total = round(train_ratio + val_ratio + cal_ratio, 6)
     if abs(total - 1.0) > 1e-5:
         raise ValueError(f"Split ratios must sum to 1.0, got {total}")
@@ -148,6 +152,11 @@ def create_patient_level_splits(
     train_patients_all = {r.patient_id for r in official_train}
     valid_patients_all = {r.patient_id for r in official_valid}
     official_overlap = sorted(train_patients_all & valid_patients_all)
+    if official_overlap:
+        raise ValueError(
+            f"Patient overlap detected between official train and valid partitions: "
+            f"{len(official_overlap)} overlapping patients (sample: {official_overlap[:5]})."
+        )
 
     # Group official_train studies by patient_id
     patient_to_studies: Dict[str, List[StudyRecord]] = defaultdict(list)
@@ -182,14 +191,19 @@ def create_patient_level_splits(
     cal_pid_set = set(cal_pids)
     test_pid_set = valid_patients_all
 
-    # Hard patient-disjoint assertions
-    assert train_pid_set.isdisjoint(val_pid_set), "Patient leakage between train and val!"
-    assert train_pid_set.isdisjoint(cal_pid_set), "Patient leakage between train and calibration!"
-    assert val_pid_set.isdisjoint(cal_pid_set), "Patient leakage between val and calibration!"
-    if not official_overlap:
-        assert train_pid_set.isdisjoint(test_pid_set), "Patient leakage between train and test!"
-        assert val_pid_set.isdisjoint(test_pid_set), "Patient leakage between val and test!"
-        assert cal_pid_set.isdisjoint(test_pid_set), "Patient leakage between calibration and test!"
+    # Hard patient-disjoint checks (fail closed with explicit exceptions, never stripped by -O)
+    if not train_pid_set.isdisjoint(val_pid_set):
+        raise ValueError("Patient leakage detected between train and val splits!")
+    if not train_pid_set.isdisjoint(cal_pid_set):
+        raise ValueError("Patient leakage detected between train and calibration splits!")
+    if not val_pid_set.isdisjoint(cal_pid_set):
+        raise ValueError("Patient leakage detected between val and calibration splits!")
+    if not train_pid_set.isdisjoint(test_pid_set):
+        raise ValueError("Patient leakage detected between train and test splits!")
+    if not val_pid_set.isdisjoint(test_pid_set):
+        raise ValueError("Patient leakage detected between val and test splits!")
+    if not cal_pid_set.isdisjoint(test_pid_set):
+        raise ValueError("Patient leakage detected between calibration and test splits!")
 
     train_records = [r for r in official_train if r.patient_id in train_pid_set]
     val_records = [r for r in official_train if r.patient_id in val_pid_set]

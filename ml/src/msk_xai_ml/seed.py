@@ -1,4 +1,4 @@
-"""Reproducible random seed utilities."""
+"""Reproducible random seed and DataLoader worker utilities."""
 
 import os
 import random
@@ -21,4 +21,18 @@ def set_global_seed(seed: int, deterministic: bool = True) -> None:
     if deterministic:
         torch.backends.cudnn.deterministic = True
         torch.backends.cudnn.benchmark = False
+        torch.use_deterministic_algorithms(True, warn_only=True)
 
+
+def seed_worker(worker_id: int) -> None:
+    """Seeds Python and NumPy RNGs inside DataLoader worker processes."""
+    worker_seed = torch.initial_seed() % 2**32
+    np.random.seed(worker_seed)
+    random.seed(worker_seed)
+
+
+def make_generator(seed: int) -> torch.Generator:
+    """Creates a dedicated seeded torch.Generator for DataLoader shuffling."""
+    gen = torch.Generator()
+    gen.manual_seed(seed)
+    return gen

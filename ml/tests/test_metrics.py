@@ -1,10 +1,12 @@
 """Tests for pure-NumPy study-level evaluation metrics."""
 
+import json
 import math
 
 import pytest
 
 from msk_xai_ml.evaluation.metrics import compute_study_metrics, evaluate_predictions_by_region
+from msk_xai_ml.tracking.logger import sanitize_json
 
 
 def test_perfect_predictions_metrics():
@@ -54,4 +56,12 @@ def test_evaluate_predictions_by_region():
     assert set(res["per_region"].keys()) == {"elbow", "wrist"}
     assert res["per_region"]["wrist"]["n_studies"] == 2
     assert res["per_region"]["elbow"]["n_studies"] == 2
+
+
+def test_sanitize_json_handles_nan_and_inf():
+    payload = {"auroc": float("nan"), "nested": [1.0, float("inf")]}
+    cleaned = sanitize_json(payload)
+    assert cleaned == {"auroc": None, "nested": [1.0, None]}
+    serialized = json.dumps(cleaned, allow_nan=False)
+    assert '"auroc": null' in serialized
 
