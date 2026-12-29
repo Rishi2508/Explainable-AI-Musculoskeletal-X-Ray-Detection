@@ -11,13 +11,9 @@ def test_only_valid_images_reach_backbone_and_output_shape():
     model.eval()
 
     seen_batch_sizes = []
-    orig_backbone = model.backbone
-
-    def wrapped_backbone(x: torch.Tensor) -> torch.Tensor:
-        seen_batch_sizes.append(x.shape[0])
-        return orig_backbone(x)
-
-    model.backbone = wrapped_backbone  # type: ignore[assignment]
+    handle = model.backbone.register_forward_hook(
+        lambda _module, inputs, _output: seen_batch_sizes.append(inputs[0].shape[0])
+    )
 
     # Batch of 2 studies: study 0 has 3 valid views, study 1 has 1 valid view -> 4 valid total
     views = torch.randn(2, 3, 3, 64, 64)
@@ -29,8 +25,11 @@ def test_only_valid_images_reach_backbone_and_output_shape():
         dtype=torch.bool,
     )
 
-    with torch.no_grad():
-        logits = model(views, view_mask=mask)
+    try:
+        with torch.no_grad():
+            logits = model(views, view_mask=mask)
+    finally:
+        handle.remove()
 
     assert logits.shape == (2,)
     assert seen_batch_sizes == [4]  # Padded views (2 of 6) never reached backbone
