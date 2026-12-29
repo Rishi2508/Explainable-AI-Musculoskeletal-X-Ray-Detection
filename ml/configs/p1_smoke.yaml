@@ -1,0 +1,31 @@
+experiment_name: "p1_smoke_test"
+seed: 42
+
+data:
+  image_size: 128
+  train_ratio: 0.80
+  val_ratio: 0.10
+  cal_ratio: 0.10
+  num_workers: 0
+  pin_memory: false
+
+model:
+  backbone: "densenet169"
+  pretrained: false
+  pooling: "mean"
+  dropout: 0.0
+
+training:
+  epochs: 2
+  batch_size: 2
+  lr: 1.0e-4
+  head_lr: 1.0e-3
+  weight_decay: 1.0e-4
+  use_amp: false
+  early_stopping_patience: 2
+  grad_clip_norm: 1.0
+
+evaluation:
+  default_threshold: 0.5
+  sensitivity_target: 0.90
+

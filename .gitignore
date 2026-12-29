@@ -66,3 +66,13 @@ backend/.env
 .pytest_cache/
 .coverage
 htmlcov/
+
+# ML Workspace
+ml/.venv/
+ml/data/
+!ml/data/.gitkeep
+ml/MURA-v1.1_files/
+ml/runs/
+*.pt
+*.pth
+*.ckpt

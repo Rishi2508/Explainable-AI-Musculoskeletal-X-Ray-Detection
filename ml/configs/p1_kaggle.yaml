@@ -1,0 +1,31 @@
+experiment_name: "p1_densenet169_meanpool_kaggle"
+seed: 42
+
+data:
+  image_size: 320
+  train_ratio: 0.80
+  val_ratio: 0.10
+  cal_ratio: 0.10
+  num_workers: 2
+  pin_memory: true
+
+model:
+  backbone: "densenet169"
+  pretrained: true
+  pooling: "mean"
+  dropout: 0.2
+
+training:
+  epochs: 30
+  batch_size: 16
+  lr: 1.0e-4
+  head_lr: 1.0e-3
+  weight_decay: 1.0e-4
+  use_amp: true
+  early_stopping_patience: 7
+  grad_clip_norm: 1.0
+
+evaluation:
+  default_threshold: 0.5
+  sensitivity_target: 0.90
+
