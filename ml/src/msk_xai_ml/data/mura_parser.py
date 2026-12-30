@@ -78,6 +78,8 @@ class DatasetInspectionReport:
     unmatched_images: List[str]
     empty_studies: List[str]
     regions_found: List[str]
+    verification_mode: str = "full"
+    images_decoded_verified: bool = True
 
     def to_dict(self) -> Dict[str, object]:
         return asdict(self)
@@ -208,10 +210,20 @@ def _read_labeled_studies_csv(
     return studies, duplicates, malformed
 
 
-def _verify_image_file(full_path: Path) -> Optional[str]:
-    """Verifies file existence and PNG/image header readability without modifying the file."""
+def _check_file_existence(full_path: Path) -> Optional[str]:
+    """Checks regular-file existence and non-zero size without calling PIL.Image.open()."""
     if not full_path.exists() or not full_path.is_file():
         return "missing"
+    if full_path.stat().st_size <= 0:
+        return "empty (0-byte) file"
+    return None
+
+
+def _verify_image_file(full_path: Path) -> Optional[str]:
+    """Verifies file existence, non-zero size, and PNG/image header readability."""
+    existence_err = _check_file_existence(full_path)
+    if existence_err is not None:
+        return existence_err
     try:
         with Image.open(full_path) as img:
             img.verify()
@@ -223,11 +235,25 @@ def _verify_image_file(full_path: Path) -> Optional[str]:
 def parse_mura_dataset(
     data_root: str | Path,
     verify_images: bool = True,
+    verification_mode: Optional[str] = None,
 ) -> Tuple[List[StudyRecord], DatasetInspectionReport]:
     """
     Parses the official MURA v1.1 dataset directory into study-level records
     and produces a comprehensive DatasetInspectionReport.
+
+    Args:
+        data_root: Root directory containing train/, valid/, and MURA CSV files.
+        verify_images: Legacy boolean flag (used when verification_mode is None).
+        verification_mode: Explicit mode 'existence' (no PIL decode) or 'full' (PIL decode).
     """
+    if verification_mode is not None:
+        if verification_mode not in ("existence", "full"):
+            raise ValueError(
+                f"Invalid verification_mode '{verification_mode}'. Expected 'existence' or 'full'."
+            )
+        mode = verification_mode
+    else:
+        mode = "full" if verify_images else "existence"
     root = Path(data_root)
     if not root.exists():
         raise FileNotFoundError(f"MURA dataset root not found: {root}")
@@ -272,18 +298,17 @@ def parse_mura_dataset(
                 continue
 
             full_path = root / rel_img
-            if verify_images:
+            if mode == "full":
                 err = _verify_image_file(full_path)
-                if err == "missing":
-                    missing_files.append(rel_img)
-                    continue
-                if err is not None:
-                    corrupted_images.append(f"{rel_img}: {err}")
-                    continue
             else:
-                if not full_path.exists():
-                    missing_files.append(rel_img)
-                    continue
+                err = _check_file_existence(full_path)
+
+            if err == "missing":
+                missing_files.append(rel_img)
+                continue
+            if err is not None:
+                corrupted_images.append(f"{rel_img}: {err}")
+                continue
 
             study_to_images[study_key].append(rel_img)
 
@@ -333,12 +358,22 @@ def parse_mura_dataset(
         unmatched_images=unmatched_images,
         empty_studies=empty_studies,
         regions_found=sorted(regions_seen),
+        verification_mode=mode,
+        images_decoded_verified=(mode == "full"),
     )
     return all_records, report
 
 
-def inspect_mura_dataset(data_root: str | Path, verify_images: bool = True) -> DatasetInspectionReport:
+def inspect_mura_dataset(
+    data_root: str | Path,
+    verify_images: bool = True,
+    verification_mode: Optional[str] = None,
+) -> DatasetInspectionReport:
     """Convenience wrapper returning only the DatasetInspectionReport."""
-    _, report = parse_mura_dataset(data_root=data_root, verify_images=verify_images)
+    _, report = parse_mura_dataset(
+        data_root=data_root,
+        verify_images=verify_images,
+        verification_mode=verification_mode,
+    )
     return report
 

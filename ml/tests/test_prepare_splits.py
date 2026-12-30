@@ -90,4 +90,41 @@ def test_prepare_splits_fails_closed_on_integrity_issues(tmp_path: Path):
     summary = json.loads((out_dir / "split_summary.json").read_text(encoding="utf-8"))
     assert summary["integrity_override_used"] is True
     assert summary["integrity_issue_counts"]["missing_files"] == 1
+    assert summary["inspection_report"]["verification_mode"] == "full"
+    assert summary["inspection_report"]["images_decoded_verified"] is True
+
+
+def test_prepare_splits_existence_mode_records_unverified_status(tmp_path: Path):
+    mura_root = _build_mura_with_missing_image(tmp_path / "mura_ok")
+    # Restore the missing image so all 10 train + 1 valid images exist
+    _create_png(mura_root / "train/XR_WRIST/patient00010/study1_negative/image1.png")
+
+    out_dir = tmp_path / "processed_exist"
+    ml_dir = Path(__file__).resolve().parents[1]
+    src_dir = str(ml_dir / "src")
+    env = os.environ.copy()
+    existing_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{existing_pp}" if existing_pp else src_dir
+
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(ml_dir / "scripts" / "prepare_splits.py"),
+            "--data-root",
+            str(mura_root),
+            "--output-dir",
+            str(out_dir),
+            "--config",
+            str(ml_dir / "configs" / "p1_baseline.yaml"),
+            "--verification-mode",
+            "existence",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0
+    summary = json.loads((out_dir / "split_summary.json").read_text(encoding="utf-8"))
+    assert summary["inspection_report"]["verification_mode"] == "existence"
+    assert summary["inspection_report"]["images_decoded_verified"] is False
 

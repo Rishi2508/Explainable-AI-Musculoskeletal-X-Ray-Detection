@@ -34,9 +34,15 @@ def main() -> None:
         help="Path to experiment YAML config.",
     )
     parser.add_argument(
+        "--verification-mode",
+        choices=["existence", "full"],
+        default=None,
+        help="Image verification mode: 'existence' (fast regular-file & non-zero size) or 'full' (PIL decode).",
+    )
+    parser.add_argument(
         "--skip-image-verify",
         action="store_true",
-        help="Skip PIL header verification of every image file (faster, checks existence only).",
+        help="Alias for --verification-mode existence.",
     )
     parser.add_argument(
         "--allow-integrity-issues",
@@ -45,11 +51,13 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    mode = args.verification_mode or ("existence" if args.skip_image_verify else "full")
+
     cfg = load_config(args.config)
-    print(f"Inspecting MURA dataset at: {args.data_root}")
+    print(f"Inspecting MURA dataset at: {args.data_root} (verification_mode={mode})")
     records, report = parse_mura_dataset(
         data_root=args.data_root,
-        verify_images=not args.skip_image_verify,
+        verification_mode=mode,
     )
 
     print(

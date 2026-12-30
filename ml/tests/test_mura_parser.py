@@ -115,3 +115,57 @@ def test_missing_and_duplicate_detection(tmp_path: Path):
     assert "train/XR_WRIST/patient00001/study1_positive" in report.duplicate_study_keys
     assert len(records) == 4
 
+
+def test_existence_mode_skips_pil_open_and_records_status(tmp_path: Path, monkeypatch):
+    root = _build_synthetic_mura(tmp_path / "MURA_exist")
+
+    def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("PIL.Image.open should not be called in existence mode!")
+
+    monkeypatch.setattr(Image, "open", fail_if_called)
+    records, report = parse_mura_dataset(root, verification_mode="existence")
+
+    assert len(records) == 4
+    assert report.verification_mode == "existence"
+    assert report.images_decoded_verified is False
+
+
+def test_full_mode_invokes_pil_open_and_detects_corrupted_file(tmp_path: Path, monkeypatch):
+    root = _build_synthetic_mura(tmp_path / "MURA_full")
+
+    # Overwrite one image with non-empty garbage bytes
+    corrupt_path = root / "train/XR_WRIST/patient00001/study1_positive/image2.png"
+    corrupt_path.write_bytes(b"not-a-valid-png-header-at-all")
+
+    open_calls = 0
+    orig_open = Image.open
+
+    def counting_open(*args, **kwargs):
+        nonlocal open_calls
+        open_calls += 1
+        return orig_open(*args, **kwargs)
+
+    monkeypatch.setattr(Image, "open", counting_open)
+    _, report = parse_mura_dataset(root, verification_mode="full")
+
+    assert open_calls == 8
+    assert report.verification_mode == "full"
+    assert report.images_decoded_verified is True
+    assert len(report.corrupted_images) == 1
+    assert "image2.png" in report.corrupted_images[0]
+
+
+def test_missing_and_zero_byte_files_fail_in_both_modes(tmp_path: Path):
+    for mode in ("existence", "full"):
+        root = _build_synthetic_mura(tmp_path / f"MURA_{mode}")
+        # 1. Missing file
+        (root / "train/XR_HAND/patient00002/study1_negative/image2.png").unlink()
+        # 2. Zero-byte file
+        (root / "train/XR_WRIST/patient00001/study1_positive/image3.png").write_bytes(b"")
+
+        _, report = parse_mura_dataset(root, verification_mode=mode)
+        assert "train/XR_HAND/patient00002/study1_negative/image2.png" in report.missing_files
+        assert any("image3.png" in entry for entry in report.corrupted_images)
+        assert report.verification_mode == mode
+        assert report.images_decoded_verified is (mode == "full")
+
