@@ -2,8 +2,10 @@
 
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
+import msk_xai_ml.data.mura_parser as mura_parser_mod
 from msk_xai_ml.data.mura_parser import (
     MURA_REGIONS,
     extract_mura_identifiers,
@@ -168,4 +170,54 @@ def test_missing_and_zero_byte_files_fail_in_both_modes(tmp_path: Path):
         assert any("image3.png" in entry for entry in report.corrupted_images)
         assert report.verification_mode == mode
         assert report.images_decoded_verified is (mode == "full")
+
+
+def test_directory_in_place_of_image_fails_in_both_modes(tmp_path: Path):
+    for mode in ("existence", "full"):
+        root = _build_synthetic_mura(tmp_path / f"MURA_dir_{mode}")
+        target = root / "train/XR_HAND/patient00002/study1_negative/image2.png"
+        target.unlink()
+        target.mkdir()  # Replace file with a directory
+
+        _, report = parse_mura_dataset(root, verification_mode=mode, workers=2)
+        assert "train/XR_HAND/patient00002/study1_negative/image2.png" in report.missing_files
+
+
+def test_sequential_vs_parallel_equivalence_and_deterministic_ordering(tmp_path: Path):
+    root = _build_synthetic_mura(tmp_path / "MURA_equiv")
+    # Inject deterministic anomalies (1 missing, 1 zero-byte)
+    (root / "train/XR_HAND/patient00002/study1_negative/image1.png").unlink()
+    (root / "train/XR_WRIST/patient00001/study1_positive/image2.png").write_bytes(b"")
+
+    for mode in ("existence", "full"):
+        rec_seq, rep_seq = parse_mura_dataset(root, verification_mode=mode, workers=1)
+        rec_par, rep_par = parse_mura_dataset(root, verification_mode=mode, workers=4)
+
+        assert rec_seq == rec_par
+        assert rep_seq == rep_par
+
+
+def test_invalid_worker_count_raises(tmp_path: Path):
+    root = _build_synthetic_mura(tmp_path / "MURA_bad_workers")
+    for bad_workers in (0, -2):
+        with pytest.raises(ValueError, match="workers must be >= 1"):
+            parse_mura_dataset(root, verification_mode="existence", workers=bad_workers)
+
+
+def test_existence_mode_makes_exactly_one_stat_call_per_image(tmp_path: Path, monkeypatch):
+    root = _build_synthetic_mura(tmp_path / "MURA_stat_count")
+    orig_stat = mura_parser_mod.os.stat
+    png_stat_calls = []
+
+    def counting_stat(path, *args, **kwargs):
+        if str(path).endswith(".png"):
+            png_stat_calls.append(str(path))
+        return orig_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(mura_parser_mod.os, "stat", counting_stat)
+    records, report = parse_mura_dataset(root, verification_mode="existence", workers=4)
+
+    assert len(records) == 4
+    assert report.total_images == 8
+    assert len(png_stat_calls) == 8
 

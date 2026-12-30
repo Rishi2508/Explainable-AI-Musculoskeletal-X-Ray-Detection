@@ -45,6 +45,12 @@ def main() -> None:
         help="Alias for --verification-mode existence.",
     )
     parser.add_argument(
+        "--workers",
+        type=int,
+        default=16,
+        help="Number of worker threads for filesystem verification (default: 16).",
+    )
+    parser.add_argument(
         "--allow-integrity-issues",
         action="store_true",
         help="Allow proceeding if dataset integrity issues are found (recorded in split_summary.json).",
@@ -54,10 +60,11 @@ def main() -> None:
     mode = args.verification_mode or ("existence" if args.skip_image_verify else "full")
 
     cfg = load_config(args.config)
-    print(f"Inspecting MURA dataset at: {args.data_root} (verification_mode={mode})")
+    print(f"Inspecting MURA dataset at: {args.data_root} (verification_mode={mode}, workers={args.workers})")
     records, report = parse_mura_dataset(
         data_root=args.data_root,
         verification_mode=mode,
+        workers=args.workers,
     )
 
     print(

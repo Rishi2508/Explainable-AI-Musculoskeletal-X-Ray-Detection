@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import re
+import stat
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -211,10 +214,18 @@ def _read_labeled_studies_csv(
 
 
 def _check_file_existence(full_path: Path) -> Optional[str]:
-    """Checks regular-file existence and non-zero size without calling PIL.Image.open()."""
-    if not full_path.exists() or not full_path.is_file():
+    """
+    Checks regular-file existence and non-zero size using a single os.stat() call
+    without calling PIL.Image.open().
+    """
+    try:
+        st = os.stat(full_path)
+    except OSError:
         return "missing"
-    if full_path.stat().st_size <= 0:
+
+    if not stat.S_ISREG(st.st_mode):
+        return "missing"
+    if st.st_size <= 0:
         return "empty (0-byte) file"
     return None
 
@@ -232,10 +243,32 @@ def _verify_image_file(full_path: Path) -> Optional[str]:
         return f"corrupted ({exc})"
 
 
+def _run_bounded_file_checks(
+    paths: Sequence[Path],
+    mode: str,
+    workers: int,
+) -> List[Optional[str]]:
+    """
+    Executes file checks in bounded batches while preserving exact input order.
+    """
+    check_fn = _verify_image_file if mode == "full" else _check_file_existence
+    if workers == 1 or len(paths) <= 1:
+        return [check_fn(p) for p in paths]
+
+    results: List[Optional[str]] = []
+    batch_size = max(workers * 16, 256)
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        for start in range(0, len(paths), batch_size):
+            batch = paths[start : start + batch_size]
+            results.extend(executor.map(check_fn, batch))
+    return results
+
+
 def parse_mura_dataset(
     data_root: str | Path,
     verify_images: bool = True,
     verification_mode: Optional[str] = None,
+    workers: int = 16,
 ) -> Tuple[List[StudyRecord], DatasetInspectionReport]:
     """
     Parses the official MURA v1.1 dataset directory into study-level records
@@ -245,7 +278,11 @@ def parse_mura_dataset(
         data_root: Root directory containing train/, valid/, and MURA CSV files.
         verify_images: Legacy boolean flag (used when verification_mode is None).
         verification_mode: Explicit mode 'existence' (no PIL decode) or 'full' (PIL decode).
+        workers: Number of worker threads for filesystem verification (>= 1, default 16).
     """
+    if workers < 1:
+        raise ValueError(f"workers must be >= 1, got {workers}")
+
     if verification_mode is not None:
         if verification_mode not in ("existence", "full"):
             raise ValueError(
@@ -290,26 +327,28 @@ def parse_mura_dataset(
         malformed_records.extend(study_mal)
 
         study_to_images: Dict[str, List[str]] = defaultdict(list)
+        candidates: List[Tuple[str, str, Path]] = []
 
         for rel_img in img_paths:
             _, _, _, study_key = extract_mura_identifiers(rel_img)
             if study_key not in studies_map:
                 unmatched_images.append(rel_img)
                 continue
+            candidates.append((study_key, rel_img, root / rel_img))
 
-            full_path = root / rel_img
-            if mode == "full":
-                err = _verify_image_file(full_path)
-            else:
-                err = _check_file_existence(full_path)
+        check_errors = _run_bounded_file_checks(
+            [c[2] for c in candidates],
+            mode=mode,
+            workers=workers,
+        )
 
+        for (study_key, rel_img, _), err in zip(candidates, check_errors):
             if err == "missing":
                 missing_files.append(rel_img)
                 continue
             if err is not None:
                 corrupted_images.append(f"{rel_img}: {err}")
                 continue
-
             study_to_images[study_key].append(rel_img)
 
         for study_key in sorted(studies_map.keys()):
@@ -368,12 +407,14 @@ def inspect_mura_dataset(
     data_root: str | Path,
     verify_images: bool = True,
     verification_mode: Optional[str] = None,
+    workers: int = 16,
 ) -> DatasetInspectionReport:
     """Convenience wrapper returning only the DatasetInspectionReport."""
     _, report = parse_mura_dataset(
         data_root=data_root,
         verify_images=verify_images,
         verification_mode=verification_mode,
+        workers=workers,
     )
     return report
 
